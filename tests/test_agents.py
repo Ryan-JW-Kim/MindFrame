@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import pytest
 
+from tests.conftest import StubLLM
+
 from mindframe import AgentTurn, LLMResponse
+from mindframe.agents import AppTool
 
 
 def test_types_construct() -> None:
@@ -131,26 +133,6 @@ def test_dispatch_brain_tool_rejects_unknown() -> None:
     brain = Brain(Path("."))  # won't be used; the error path short-circuits
     with pytest.raises(ValueError, match="Unknown Brain tool"):
         dispatch_brain_tool(brain, ToolCall(id="x", name="not_a_tool", arguments={}))
-
-
-@dataclass
-class StubLLM:
-    """Scripted LLM client for unit tests. Returns queued responses in order."""
-
-    responses: list[LLMResponse]
-    calls: list[dict[str, Any]] = field(default_factory=list)
-
-    def call(
-        self,
-        *,
-        system: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
-    ) -> LLMResponse:
-        self.calls.append({"system": system, "messages": messages, "tools": tools})
-        if not self.responses:
-            raise AssertionError("StubLLM ran out of scripted responses")
-        return self.responses.pop(0)
 
 
 def test_stub_llm_returns_responses_in_order() -> None:
@@ -394,25 +376,7 @@ def test_cortex_tool_surface_is_full_brain_plus_submit(tmp_path: Any) -> None:
 # ------------------------------------------------------------------
 
 
-def _echo_tool():
-    from mindframe.agents import AppTool
-
-    def handler(args: dict[str, Any]) -> str:
-        return f"echoed: {args.get('text', '')}"
-
-    schema = {
-        "name": "echo",
-        "description": "Echo text back.",
-        "input_schema": {
-            "type": "object",
-            "properties": {"text": {"type": "string"}},
-            "required": ["text"],
-        },
-    }
-    return AppTool(schema=schema, handler=handler)
-
-
-def test_agent_finish_path(tmp_path: Any) -> None:
+def test_agent_finish_path(tmp_path: Any, echo_tool: AppTool) -> None:
     from mindframe import Brain, LLMResponse, MindState, ToolCall
     from mindframe.agents import Agent
 
@@ -426,7 +390,7 @@ def test_agent_finish_path(tmp_path: Any) -> None:
             )
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     turn = agent.run(MindState(goal="g", mindstate="plan"))
 
     assert turn.terminal_tool == "finish"
@@ -436,7 +400,7 @@ def test_agent_finish_path(tmp_path: Any) -> None:
     assert turn.brain_reads == ()
 
 
-def test_agent_app_tool_dispatch(tmp_path: Any) -> None:
+def test_agent_app_tool_dispatch(tmp_path: Any, echo_tool: AppTool) -> None:
     from mindframe import Brain, LLMResponse, MindState, ToolCall
     from mindframe.agents import Agent
 
@@ -450,7 +414,7 @@ def test_agent_app_tool_dispatch(tmp_path: Any) -> None:
             )
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     turn = agent.run(MindState(goal="g", mindstate=""))
 
     assert turn.terminal_tool == "echo"
@@ -458,7 +422,7 @@ def test_agent_app_tool_dispatch(tmp_path: Any) -> None:
     assert turn.terminal_result == "echoed: hi"
 
 
-def test_agent_brain_reads_recorded(tmp_path: Any) -> None:
+def test_agent_brain_reads_recorded(tmp_path: Any, echo_tool: AppTool) -> None:
     from mindframe import Brain, LLMResponse, MindState, ToolCall
     from mindframe.agents import Agent
 
@@ -481,7 +445,7 @@ def test_agent_brain_reads_recorded(tmp_path: Any) -> None:
             ),
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     turn = agent.run(MindState(goal="g", mindstate=""))
 
     assert len(turn.brain_reads) == 1
@@ -492,7 +456,7 @@ def test_agent_brain_reads_recorded(tmp_path: Any) -> None:
     assert "now echo" in turn.reasoning
 
 
-def test_agent_records_brain_read_co_emitted_with_finish(tmp_path: Any) -> None:
+def test_agent_records_brain_read_co_emitted_with_finish(tmp_path: Any, echo_tool: AppTool) -> None:
     """When a single response contains [read_memory, finish], the brain read must be
     recorded in AgentTurn AND finish must terminate — the read must not be silently dropped."""
     from mindframe import Brain, LLMResponse, MindState, ToolCall
@@ -513,7 +477,7 @@ def test_agent_records_brain_read_co_emitted_with_finish(tmp_path: Any) -> None:
             )
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     turn = agent.run(MindState(goal="g", mindstate=""))
 
     assert turn.terminal_tool == "finish"
@@ -523,7 +487,7 @@ def test_agent_records_brain_read_co_emitted_with_finish(tmp_path: Any) -> None:
     assert turn.brain_reads[0].result == "plan body"
 
 
-def test_agent_tool_surface_excludes_brain_writes(tmp_path: Any) -> None:
+def test_agent_tool_surface_excludes_brain_writes(tmp_path: Any, echo_tool: AppTool) -> None:
     from mindframe import Brain, LLMResponse, MindState, ToolCall
     from mindframe.agents import Agent
 
@@ -537,7 +501,7 @@ def test_agent_tool_surface_excludes_brain_writes(tmp_path: Any) -> None:
             )
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     agent.run(MindState(goal="g", mindstate=""))
 
     tool_names = {t["name"] for t in stub.calls[0]["tools"]}
@@ -547,7 +511,7 @@ def test_agent_tool_surface_excludes_brain_writes(tmp_path: Any) -> None:
     assert {"read_memory", "list_memory", "grep_memory", "echo", "finish"} <= tool_names
 
 
-def test_agent_rejects_write_attempt(tmp_path: Any) -> None:
+def test_agent_rejects_write_attempt(tmp_path: Any, echo_tool: AppTool) -> None:
     """If the LLM tries to call a write tool despite it not being offered,
     the Agent returns a tool_result error and keeps looping."""
     from mindframe import Brain, LLMResponse, MindState, ToolCall
@@ -570,12 +534,12 @@ def test_agent_rejects_write_attempt(tmp_path: Any) -> None:
             ),
         ]
     )
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
     turn = agent.run(MindState(goal="g", mindstate=""))
     assert turn.terminal_tool == "finish"
 
 
-def test_agent_respects_step_cap(tmp_path: Any) -> None:
+def test_agent_respects_step_cap(tmp_path: Any, echo_tool: AppTool) -> None:
     from mindframe import Brain, LLMResponse, MindState, ToolCall
     from mindframe.agents import Agent
 
@@ -587,7 +551,7 @@ def test_agent_respects_step_cap(tmp_path: Any) -> None:
         stop_reason="tool_use",
     )
     stub = StubLLM(responses=[looping, looping, looping])
-    agent = Agent(llm=stub, brain=brain, app_tools=[_echo_tool()], max_steps=3)
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool], max_steps=3)
 
     with pytest.raises(RuntimeError, match="max_steps=3"):
         agent.run(MindState(goal="g", mindstate=""))
@@ -815,3 +779,94 @@ def test_initializer_can_use_brain_during_alignment(tmp_path: Any) -> None:
 
     assert state.goal == "g"
     assert brain.read_memory("objectives/new.md") == "new plan"
+
+
+# ------------------------------------------------------------------
+# Context renderer
+# ------------------------------------------------------------------
+
+
+def test_state_regeneration_renderer_default_output() -> None:
+    """The shipped renderer wraps goal/mindstate in tagged sections and ends with a cue."""
+    from mindframe import MindState, state_regeneration_renderer
+
+    rendered = state_regeneration_renderer(
+        MindState(goal="solve X", mindstate="step 1: gather inputs")
+    )
+
+    assert "<goal>solve X</goal>" in rendered
+    assert "<mindstate>\nstep 1: gather inputs\n</mindstate>" in rendered
+    assert rendered.rstrip().endswith("Pick your next action now.")
+
+
+def test_render_context_type_alias_exported() -> None:
+    """RenderContext is exported and callable-shaped."""
+    from mindframe import RenderContext
+
+    # It's a type alias for Callable[[MindState], str]; just verify it imports.
+    assert RenderContext is not None
+
+
+def test_agent_uses_default_renderer_when_render_context_omitted(
+    tmp_path: Any, echo_tool: AppTool
+) -> None:
+    """If render_context is not passed, Agent uses state_regeneration_renderer — the
+    rendered user message must contain the default renderer's tagged sections."""
+    from mindframe import Brain, LLMResponse, MindState, ToolCall
+    from mindframe.agents import Agent
+
+    brain = Brain(tmp_path / "brain")
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
+    agent.run(MindState(goal="G", mindstate="M"))
+
+    user_msg = stub.calls[0]["messages"][0]
+    assert user_msg["role"] == "user"
+    assert "<goal>G</goal>" in user_msg["content"]
+    assert "<mindstate>\nM\n</mindstate>" in user_msg["content"]
+
+
+def test_agent_honors_custom_render_context(tmp_path: Any, echo_tool: AppTool) -> None:
+    """A caller-provided RenderContext overrides the default — its output is what the LLM sees."""
+    from mindframe import Brain, LLMResponse, MindState, ToolCall
+    from mindframe.agents import Agent
+
+    brain = Brain(tmp_path / "brain")
+
+    def custom_renderer(state: MindState) -> str:
+        return f"CUSTOM::{state.goal}::{state.mindstate}"
+
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    agent = Agent(
+        llm=stub,
+        brain=brain,
+        app_tools=[echo_tool],
+        render_context=custom_renderer,
+    )
+    agent.run(MindState(goal="G", mindstate="M"))
+
+    user_msg = stub.calls[0]["messages"][0]
+    assert user_msg["content"] == "CUSTOM::G::M"
+
+
+def test_agent_format_state_method_removed() -> None:
+    """_format_state is gone — the renderer subsumes its job."""
+    from mindframe.agents import Agent
+
+    assert not hasattr(Agent, "_format_state")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from mindframe.brain import Brain
+from mindframe.context import RenderContext, state_regeneration_renderer
 from mindframe.state import MindState
 from mindframe.tools import (
     BRAIN_FULL_TOOLS,
@@ -250,11 +251,13 @@ class Agent:
         brain: Brain,
         app_tools: list[AppTool],
         max_steps: int = 10,
+        render_context: RenderContext | None = None,
     ) -> None:
         self._llm = llm
         self._brain = brain
         self._app_tools = list(app_tools)
         self._max_steps = max_steps
+        self._render_context: RenderContext = render_context or state_regeneration_renderer
         self._app_tool_handlers: dict[str, Callable[[dict[str, Any]], str]] = {
             t.schema["name"]: t.handler for t in self._app_tools
         }
@@ -262,7 +265,7 @@ class Agent:
     def run(self, state: MindState) -> AgentTurn:
         """One Agent turn. Returns the full trajectory including terminal dispatch."""
         tools = [t.schema for t in self._app_tools] + list(BRAIN_READ_ONLY_TOOLS) + [FINISH_TOOL]
-        messages: list[dict[str, Any]] = [{"role": "user", "content": self._format_state(state)}]
+        messages: list[dict[str, Any]] = [{"role": "user", "content": self._render_context(state)}]
         reasoning_parts: list[str] = []
         brain_reads: list[BrainReadRecord] = []
 
@@ -351,13 +354,6 @@ class Agent:
 
         raise RuntimeError(
             f"Agent exceeded max_steps={self._max_steps} without calling a terminal tool"
-        )
-
-    def _format_state(self, state: MindState) -> str:
-        return (
-            f"<goal>{state.goal}</goal>\n\n"
-            f"<mindstate>\n{state.mindstate}\n</mindstate>\n\n"
-            f"Pick your next action now."
         )
 
 
