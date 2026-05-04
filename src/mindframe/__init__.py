@@ -1,6 +1,7 @@
 """mindframe: state-regeneration agent harness (domain-generic)."""
 
 from mindframe.agents import Agent, AppTool, Cortex, Initializer
+from mindframe.analytics import compare_runs, load_calls, summarize_run
 from mindframe.baseline import BaselineHarness, BaselineResult, make_trajectory_renderer
 from mindframe.brain import Brain
 from mindframe.context import RenderContext, state_regeneration_renderer
@@ -38,6 +39,9 @@ __all__ = [
     "StateStore",
     "ToolCall",
     "TrajectoryLogger",
+    "compare_runs",
+    "load_calls",
     "make_trajectory_renderer",
     "state_regeneration_renderer",
+    "summarize_run",
 ]
