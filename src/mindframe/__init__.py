@@ -1,6 +1,7 @@
 """mindframe: state-regeneration agent harness (domain-generic)."""
 
 from mindframe.agents import Agent, AppTool, Cortex, Initializer
+from mindframe.baseline import BaselineHarness, BaselineResult, make_trajectory_renderer
 from mindframe.brain import Brain
 from mindframe.context import RenderContext, state_regeneration_renderer
 from mindframe.harness import Harness, HarnessResult
@@ -20,6 +21,8 @@ __all__ = [
     "AgentTurn",
     "AnthropicLLMClient",
     "AppTool",
+    "BaselineHarness",
+    "BaselineResult",
     "Brain",
     "BrainReadRecord",
     "Cortex",
@@ -32,5 +35,6 @@ __all__ = [
     "RenderContext",
     "StateStore",
     "ToolCall",
+    "make_trajectory_renderer",
     "state_regeneration_renderer",
 ]
