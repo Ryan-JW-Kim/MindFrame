@@ -288,3 +288,91 @@ def test_harness_propagates_cortex_runtime_error(tmp_path: Any, echo_tool: AppTo
 
     # Step 0 was saved; step 1 was not (Cortex failed before save).
     assert store.history("r1") == [(0, initial)]
+
+
+def test_harness_invokes_on_turn_complete_after_each_cortex_save(
+    tmp_path: Any, echo_tool: AppTool
+) -> None:
+    """The hook fires once per completed Agent→Cortex→save cycle."""
+    from mindframe import Harness
+
+    brain = Brain(tmp_path / "brain")
+    store = StateStore(tmp_path / "store.db")
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="e1", name="echo", arguments={"text": "a"}),),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(
+                    ToolCall(id="m1", name="submit_mindstate",
+                             arguments={"mindstate": "post-1"}),
+                ),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="e2", name="echo", arguments={"text": "b"}),),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(
+                    ToolCall(id="m2", name="submit_mindstate",
+                             arguments={"mindstate": "post-2"}),
+                ),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            ),
+        ]
+    )
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
+    cortex = Cortex(llm=stub, brain=brain)
+
+    fire_count = [0]
+
+    def on_complete() -> None:
+        fire_count[0] += 1
+
+    harness = Harness(
+        agent=agent, cortex=cortex, store=store, run_id="r1",
+        on_turn_complete=on_complete,
+    )
+    result = harness.run(MindState(goal="g", mindstate="i"))
+
+    assert result.step_count == 2
+    assert fire_count[0] == 2
+
+
+def test_harness_default_on_turn_complete_is_optional(
+    tmp_path: Any, echo_tool: AppTool
+) -> None:
+    """Omitting on_turn_complete must keep Day-3 behavior unchanged."""
+    from mindframe import Harness
+
+    brain = Brain(tmp_path / "brain")
+    store = StateStore(tmp_path / "store.db")
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    agent = Agent(llm=stub, brain=brain, app_tools=[echo_tool])
+    cortex = Cortex(llm=stub, brain=brain)
+
+    harness = Harness(agent=agent, cortex=cortex, store=store, run_id="r1")
+    result = harness.run(MindState(goal="g", mindstate="i"))
+
+    assert result.step_count == 0
+    assert result.finish_summary == "ok"

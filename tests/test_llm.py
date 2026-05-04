@@ -326,3 +326,55 @@ def test_live_call_round_trip_with_haiku() -> None:
     assert resp.stop_reason in {"end_turn", "tool_use", "max_tokens", "stop_sequence"}
     # The model emits SOMETHING — text or a tool call.
     assert resp.text or resp.tool_calls
+
+
+# ------------------------------------------------------------------
+# Day-6 follow-up: last_usage attribute
+# ------------------------------------------------------------------
+
+
+def test_last_usage_is_none_before_first_call(fake_anthropic_factory: Any) -> None:
+    """Fresh AnthropicLLMClient has last_usage=None before any .call()."""
+    from mindframe import AnthropicLLMClient
+
+    fake_anthropic_factory()
+    client = AnthropicLLMClient()
+    assert client.last_usage is None
+
+
+def test_call_populates_last_usage_from_sdk_response(fake_anthropic_factory: Any) -> None:
+    """After a successful .call, last_usage reflects the SDK response.usage block."""
+    from dataclasses import dataclass
+
+    from mindframe import AnthropicLLMClient
+
+    @dataclass
+    class FakeUsage:
+        input_tokens: int = 100
+        output_tokens: int = 50
+        cache_creation_input_tokens: int = 30
+        cache_read_input_tokens: int = 10
+
+    @dataclass
+    class FakeMessageWithUsage:
+        content: list[Any]
+        stop_reason: str
+        usage: FakeUsage
+
+    holder = fake_anthropic_factory()
+    client = AnthropicLLMClient()
+    fake = holder()["fake"]
+    fake.messages.next_response = FakeMessageWithUsage(
+        content=[],
+        stop_reason="end_turn",
+        usage=FakeUsage(),
+    )
+
+    client.call(system="s", messages=[{"role": "user", "content": "x"}], tools=[])
+
+    assert client.last_usage == {
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 10,
+    }

@@ -6,6 +6,7 @@ from mindframe.brain import Brain
 from mindframe.context import RenderContext, state_regeneration_renderer
 from mindframe.harness import Harness, HarnessResult
 from mindframe.llm import AnthropicLLMClient
+from mindframe.logging import LoggingLLMClient, TrajectoryLogger
 from mindframe.persistence import StateStore
 from mindframe.state import MindState
 from mindframe.types import (
@@ -31,10 +32,12 @@ __all__ = [
     "Initializer",
     "LLMClient",
     "LLMResponse",
+    "LoggingLLMClient",
     "MindState",
     "RenderContext",
     "StateStore",
     "ToolCall",
+    "TrajectoryLogger",
     "make_trajectory_renderer",
     "state_regeneration_renderer",
 ]

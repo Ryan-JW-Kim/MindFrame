@@ -7,6 +7,10 @@ by the harness — the caller runs Initializer separately (or skips it)
 and passes ``initial_state`` into ``Harness.run``. This keeps each agent
 class independently usable from CLI / scripted / test entry points.
 
+Day 6 added an ``on_turn_complete`` callback fired after each completed
+Agent→Cortex→save cycle. The harness imports nothing from logging; the
+callback is a generic ``Callable[[], None]`` the caller wires.
+
 Errors propagate. The library takes no stance on retry: callers wrap
 ``Harness.run`` in try/except if they want recovery, and the StateStore
 is the resumption point — the last persisted row is the most recent
@@ -15,6 +19,7 @@ known-good state.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from mindframe.agents import Agent, Cortex
@@ -67,12 +72,14 @@ class Harness:
         store: StateStore,
         run_id: str,
         max_turns: int = 50,
+        on_turn_complete: Callable[[], None] | None = None,
     ) -> None:
         self._agent = agent
         self._cortex = cortex
         self._store = store
         self._run_id = run_id
         self._max_turns = max_turns
+        self._on_turn_complete = on_turn_complete
 
     def run(self, initial_state: MindState) -> HarnessResult:
         """Drive the loop. Returns ``HarnessResult`` with run outcome."""
@@ -89,6 +96,8 @@ class Harness:
                 )
             current = self._cortex.run(current, turn)
             self._store.save(self._run_id, step, current)
+            if self._on_turn_complete is not None:
+                self._on_turn_complete()
 
         return HarnessResult(
             final_state=current,

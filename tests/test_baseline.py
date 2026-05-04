@@ -295,3 +295,66 @@ def test_baseline_does_not_use_cortex(tmp_path: Any) -> None:
     assert result.step_count == 1
     assert result.finish_summary == "ok"
     assert len(stub.calls) == 2
+
+
+def test_baseline_invokes_on_turn_complete_after_each_non_finish_turn(
+    tmp_path: Any,
+) -> None:
+    """The hook fires once per non-finish Agent turn appended to history."""
+    from mindframe import BaselineHarness
+
+    brain = Brain(tmp_path / "brain")
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="e1", name="echo", arguments={"text": "a"}),),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="e2", name="echo", arguments={"text": "b"}),),
+                stop_reason="tool_use",
+            ),
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            ),
+        ]
+    )
+
+    fire_count = [0]
+
+    def on_complete() -> None:
+        fire_count[0] += 1
+
+    harness = BaselineHarness(
+        llm=stub, brain=brain, app_tools=[_echo_tool()],
+        on_turn_complete=on_complete,
+    )
+    result = harness.run(MindState(goal="g", mindstate=""))
+
+    assert result.step_count == 2
+    assert fire_count[0] == 2
+
+
+def test_baseline_default_on_turn_complete_is_optional(tmp_path: Any) -> None:
+    """Omitting on_turn_complete must keep Day-5 behavior unchanged."""
+    from mindframe import BaselineHarness
+
+    brain = Brain(tmp_path / "brain")
+    stub = StubLLM(
+        responses=[
+            LLMResponse(
+                text="",
+                tool_calls=(ToolCall(id="f", name="finish", arguments={"summary": "ok"}),),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    harness = BaselineHarness(llm=stub, brain=brain, app_tools=[_echo_tool()])
+    result = harness.run(MindState(goal="g", mindstate=""))
+
+    assert result.step_count == 0
+    assert result.finish_summary == "ok"

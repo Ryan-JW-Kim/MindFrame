@@ -11,10 +11,15 @@ No Cortex involvement, no ``StateStore`` writes, no persistence. The
 trajectory lives in a list owned by the harness and is captured by the
 renderer's closure. mindframe-side state (``state.mindstate``) is
 intentionally ignored — the trajectory IS the history in baseline mode.
+
+Day 6 added an ``on_turn_complete`` callback fired after each non-finish
+Agent turn is appended to history. The harness imports nothing from
+logging; the callback is a generic ``Callable[[], None]`` the caller wires.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from mindframe.agents import Agent, AppTool
@@ -118,12 +123,14 @@ class BaselineHarness:
         app_tools: list[AppTool],
         max_turns: int = 50,
         max_agent_steps: int = 10,
+        on_turn_complete: Callable[[], None] | None = None,
     ) -> None:
         self._llm = llm
         self._brain = brain
         self._app_tools = list(app_tools)
         self._max_turns = max_turns
         self._max_agent_steps = max_agent_steps
+        self._on_turn_complete = on_turn_complete
 
     def run(self, initial_state: MindState) -> BaselineResult:
         """Drive the conversation-history ReAct loop. Returns ``BaselineResult``."""
@@ -146,6 +153,8 @@ class BaselineHarness:
                     step_count=step - 1,
                 )
             history.append(turn)
+            if self._on_turn_complete is not None:
+                self._on_turn_complete()
 
         return BaselineResult(
             history=tuple(history),
