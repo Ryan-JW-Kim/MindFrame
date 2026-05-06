@@ -8,6 +8,7 @@ from mindframe.context import RenderContext, state_regeneration_renderer
 from mindframe.harness import Harness, HarnessResult
 from mindframe.llm import AnthropicLLMClient
 from mindframe.logging import LoggingLLMClient, TrajectoryLogger
+from mindframe.orchestration import RunComparison, run_comparison
 from mindframe.persistence import StateStore
 from mindframe.state import MindState
 from mindframe.types import (
@@ -36,12 +37,14 @@ __all__ = [
     "LoggingLLMClient",
     "MindState",
     "RenderContext",
+    "RunComparison",
     "StateStore",
     "ToolCall",
     "TrajectoryLogger",
     "compare_runs",
     "load_calls",
     "make_trajectory_renderer",
+    "run_comparison",
     "state_regeneration_renderer",
     "summarize_run",
 ]

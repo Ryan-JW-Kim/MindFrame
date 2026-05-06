@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -112,6 +114,22 @@ class TrajectoryLogger:
 
     def close(self) -> None:
         self._conn.close()
+
+    @contextmanager
+    def read_only(self) -> Iterator[None]:
+        """Briefly close the writer so a read-only connection can open.
+
+        duckdb refuses a read-only connection while a read-write
+        connection on the same file is open. Analytics helpers
+        (``compare_runs``, ``summarize_run``, ``load_calls``) open their
+        own read-only connection per call; wrap those calls in this
+        context manager to release and reacquire the writer around them.
+        """
+        self._conn.close()
+        try:
+            yield
+        finally:
+            self._conn = duckdb.connect(str(self._path))
 
     def __enter__(self) -> "TrajectoryLogger":
         return self
