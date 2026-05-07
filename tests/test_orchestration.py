@@ -243,3 +243,82 @@ def test_run_comparison_threads_domain_addendum_to_cortex(tmp_path: Path) -> Non
     assert "DOMAIN_MARKER" in systems[1]
     assert "DOMAIN_MARKER" not in systems[2]
     assert "DOMAIN_MARKER" not in systems[3]
+
+
+# ------------------------------------------------------------------
+# app_tools_factory (Day 10)
+# ------------------------------------------------------------------
+
+
+def test_run_comparison_factory_called_per_side(tmp_path: Path) -> None:
+    """Factory is invoked once per side, with each side getting a fresh list."""
+    from mindframe import run_comparison
+
+    brain = Brain(tmp_path / "brain")
+    store = StateStore(tmp_path / "store.db")
+    logger = TrajectoryLogger(tmp_path / "trajectory.duckdb")
+    stub = StubLLM(responses=[_finish_response("mf-done"), _finish_response("bl-done")])
+
+    built: list[list[AppTool]] = []
+
+    def factory() -> list[AppTool]:
+        tools = [_echo_tool()]
+        built.append(tools)
+        return tools
+
+    run_comparison(
+        MindState(goal="g", mindstate=""),
+        llm=stub,
+        brain=brain,
+        app_tools_factory=factory,
+        store=store,
+        logger=logger,
+        run_id="rid",
+        max_turns=2,
+    )
+    assert len(built) == 2
+    assert built[0] is not built[1]
+
+
+def test_run_comparison_rejects_both_app_tools_and_factory(tmp_path: Path) -> None:
+    """Passing both app_tools and app_tools_factory raises before any LLM call."""
+    from mindframe import run_comparison
+
+    brain = Brain(tmp_path / "brain")
+    store = StateStore(tmp_path / "store.db")
+    logger = TrajectoryLogger(tmp_path / "trajectory.duckdb")
+    stub = StubLLM(responses=[])  # no responses; should never be called
+
+    with pytest.raises(ValueError, match="exactly one"):
+        run_comparison(
+            MindState(goal="g", mindstate=""),
+            llm=stub,
+            brain=brain,
+            app_tools=[_echo_tool()],
+            app_tools_factory=lambda: [_echo_tool()],
+            store=store,
+            logger=logger,
+            run_id="rid",
+            max_turns=2,
+        )
+
+
+def test_run_comparison_rejects_neither_app_tools_nor_factory(tmp_path: Path) -> None:
+    """Passing neither app_tools nor app_tools_factory raises before any LLM call."""
+    from mindframe import run_comparison
+
+    brain = Brain(tmp_path / "brain")
+    store = StateStore(tmp_path / "store.db")
+    logger = TrajectoryLogger(tmp_path / "trajectory.duckdb")
+    stub = StubLLM(responses=[])
+
+    with pytest.raises(ValueError, match="exactly one"):
+        run_comparison(
+            MindState(goal="g", mindstate=""),
+            llm=stub,
+            brain=brain,
+            store=store,
+            logger=logger,
+            run_id="rid",
+            max_turns=2,
+        )

@@ -11,10 +11,16 @@ passes them in and is responsible for their lifecycle. The same ``llm``
 instance is wrapped multiple times (once per ``(run_id, agent_role)``
 combination) by ``LoggingLLMClient``; calls are sequential through the
 harness loops, so the wrappings do not contend.
+
+Day-10 addition: callers with stateful tool handlers (mutable closure
+state) can pass ``app_tools_factory`` instead of ``app_tools``. The
+factory is invoked once per side, so each side gets a fresh tool list
+and state does not leak between sides.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,7 +57,8 @@ def run_comparison(
     *,
     llm: LLMClient,
     brain: Brain,
-    app_tools: list[AppTool],
+    app_tools: list[AppTool] | None = None,
+    app_tools_factory: Callable[[], list[AppTool]] | None = None,
     store: StateStore,
     logger: TrajectoryLogger,
     run_id: str,
@@ -71,7 +78,26 @@ def run_comparison(
 
     The ``store`` is used only by the mindframe path (per-turn
     ``MindState`` snapshots); baseline keeps its trajectory in memory.
+
+    Tool wiring: pass exactly one of ``app_tools`` or
+    ``app_tools_factory``. With ``app_tools``, both sides receive the
+    same list reference (Day-8 semantics). With ``app_tools_factory``,
+    the factory is called once per side, so each side gets a fresh
+    tool list - useful when handlers close over mutable state that
+    must not leak between sides. Passing both, or neither, raises
+    ``ValueError`` before any LLM client is constructed.
     """
+    if (app_tools is None) == (app_tools_factory is None):
+        raise ValueError(
+            "run_comparison: pass exactly one of app_tools or app_tools_factory"
+        )
+
+    def _build_tools() -> list[AppTool]:
+        if app_tools is not None:
+            return app_tools
+        assert app_tools_factory is not None  # validated above
+        return app_tools_factory()
+
     mindframe_run_id = f"{run_id}-mindframe"
     baseline_run_id = f"{run_id}-baseline"
 
@@ -81,8 +107,9 @@ def run_comparison(
     mf_cortex_llm = LoggingLLMClient(
         inner=llm, sink=logger, run_id=mindframe_run_id, agent_role="cortex",
     )
+    mf_tools = _build_tools()
     agent = Agent(
-        llm=mf_agent_llm, brain=brain, app_tools=app_tools, max_steps=max_agent_steps,
+        llm=mf_agent_llm, brain=brain, app_tools=mf_tools, max_steps=max_agent_steps,
     )
     cortex = Cortex(
         llm=mf_cortex_llm, brain=brain,
@@ -102,8 +129,9 @@ def run_comparison(
     bl_agent_llm = LoggingLLMClient(
         inner=llm, sink=logger, run_id=baseline_run_id, agent_role="agent",
     )
+    bl_tools = _build_tools()
     baseline = BaselineHarness(
-        llm=bl_agent_llm, brain=brain, app_tools=app_tools,
+        llm=bl_agent_llm, brain=brain, app_tools=bl_tools,
         max_turns=max_turns, max_agent_steps=max_agent_steps,
         on_turn_complete=bl_agent_llm.bump_turn,
     )
