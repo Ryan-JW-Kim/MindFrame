@@ -158,6 +158,11 @@ def main() -> None:
         def on_turn() -> None:
             agent_llm.bump_turn()
             cortex_llm.bump_turn()
+            latest = store.load_latest(mf_run_id)
+            if latest is not None:
+                step, state = latest
+                first_line = state.mindstate.splitlines()[0] if state.mindstate else "<empty>"
+                print(f"  [turn {step}] mindstate→ {first_line[:120]}")
 
         harness = Harness(
             agent=agent, cortex=cortex, store=store, run_id=mf_run_id,
