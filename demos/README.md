@@ -48,3 +48,44 @@ that's well under $0.10 per run.
   `mindframe.run_comparison`, because the grid agent's position is
   mutable state held by the tool handlers and `run_comparison` shares
   one tool list across both sides.
+
+## `grid/interactive` — Initializer-then-Harness alignment loop
+
+A CLI script that walks the operator through the alignment phase:
+`Initializer` chats with you against the real Anthropic API to agree on
+a `MindState{goal, mindstate}` for the grid task. Once you submit, you
+can drop straight into the Harness loop on that mindstate.
+
+### Setup
+
+Same as `grid/compare` — `ANTHROPIC_API_KEY` in `.env` at repo root.
+
+### Run
+
+```
+uv run python -m demos.grid.interactive
+```
+
+### Output
+
+The script prints `[initializer]> ...` for each Initializer turn and
+prompts you with `you> ` for replies. After `submit_mindstate`, the
+agreed `MindState` is printed and you're asked whether to run the
+Harness on it. If yes, the Harness output (step count, finish summary,
+final grid) is printed.
+
+### Cost
+
+Typical alignment runs use 4-10 conversation turns; the optional
+Harness run adds another ~10-15 LLM calls. Total ~10-30k tokens; well
+under $0.10 per session with Sonnet 4.6 prompt caching.
+
+### Notes
+
+- Trajectory rows from both phases land in the same
+  `demos/.workspace/trajectories.duckdb` under run_ids
+  `interactive-<ts>-init` and `interactive-<ts>-mindframe`.
+- Brain writes from Initializer persist; subsequent runs may benefit
+  from prior alignment context. Wipe `demos/.workspace/brain/` for a
+  clean slate.
+- `Ctrl+C` at any prompt aborts cleanly.
